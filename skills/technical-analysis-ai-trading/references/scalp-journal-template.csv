@@ -1,0 +1,2 @@
+date_in,symbol,name,asset,signal_state,e1,e2,e2_filled,exit_date,exit_price,exit_reason,note
+2026-12-01,KR:000000,예시 행(삭제),kr_stock,확정,100000,98000,Y,2026-12-02,102970,tp,규칙대로 익절

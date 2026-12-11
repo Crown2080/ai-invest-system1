@@ -4,3 +4,6 @@ pyupbit
 pandas
 pandas_ta
 numpy
+requests
+reportlab
+koreanize-matplotlib
