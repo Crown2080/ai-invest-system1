@@ -23,6 +23,8 @@ def _settings(args) -> Settings:
     s = Settings()
     if getattr(args, "symbols", None):
         s.universe = args.symbols
+    if getattr(args, "skill_default", False):   # 스킬 원 규칙: 유형 A·B + BTC 게이트
+        s.strategy.allowed_regimes, s.strategy.use_market_gate = "AB", True
     return s
 
 
@@ -32,7 +34,7 @@ def cmd_fetch(args):
     src, store = UpbitData(), CsvStore(args.out)
     syms = sorted(set(_settings(args).universe) | {"KRW-BTC"})
     for s in syms:
-        df = src.daily(s, args.days)
+        df = src.daily(s, args.days + 1).iloc[:-1]   # 마지막 봉은 진행 중(미완성) → 제외
         print(f"{s}: {len(df)}봉 {df.index[0].date()}~{df.index[-1].date()} → {store.save(s, df)}")
 
 
@@ -42,7 +44,7 @@ def cmd_backtest(args):
     if args.synthetic:
         from .data.synthetic import random_walk
         data = {s: random_walk(1200, seed=i, drift=0.0008) for i, s in enumerate(st.universe)}
-        gate = data.get("KRW-BTC")
+        gate = data.get("KRW-BTC") if st.strategy.use_market_gate else None
         print("※ 합성 데이터: 코드 동작 확인용이며 성과 판단 근거가 아님")
     else:
         from .data.csv_store import CsvStore
@@ -52,9 +54,11 @@ def cmd_backtest(args):
         if missing:
             print(f"CSV 없음(제외): {missing}")
         gate = store.daily("KRW-BTC") if store.path("KRW-BTC").exists() else None
-        if gate is None:
+        if not st.strategy.use_market_gate:
+            gate = None
+        elif gate is None:
             print("경고: KRW-BTC.csv 없음 → 시장 게이트 미적용")
-    res = run_backtest(data, gate, st, start=args.start)
+    res = run_backtest(data, gate, st, start=args.start, entry_mode=args.entry_mode)
     eq = res.equity
     split = eq.index[int(len(eq) * args.split)] if len(eq) else None
     out = {"전체": res.stats(),
@@ -77,8 +81,8 @@ def cmd_scan(args):
     st, src = _settings(args), UpbitData()
     sp = st.strategy
     g = add_indicators(src.daily("KRW-BTC", 200), sp.ema_fast, sp.trail_ema).iloc[-1]
-    gate = uptrend(g.close, g.ema20, g.ema60)
-    print(f"BTC 게이트: {'통과' if gate else '미통과'} (종가 {g.close:,.0f}, EMA20 {g.ema20:,.0f}, EMA60 {g.ema60:,.0f})")
+    gate = uptrend(g.close, g.ema20, g.ema60) or not sp.use_market_gate
+    print(f"BTC 게이트({'사용' if sp.use_market_gate else '미사용'}): {'통과' if uptrend(g.close, g.ema20, g.ema60) else '미통과'} (종가 {g.close:,.0f}, EMA20 {g.ema20:,.0f}, EMA60 {g.ema60:,.0f})")
     strat = ConfirmEntryStrategy(sp, st.asset_profile)
     for s in st.universe:
         ev = strat.evaluate(s, add_indicators(src.daily(s, 200), sp.ema_fast, sp.trail_ema), gate)
@@ -119,6 +123,7 @@ def main(argv=None):
 
     def add_common(p):
         p.add_argument("--symbols", nargs="+", help="종목(예: KRW-BTC KRW-ETH). 기본: 메이저 8종")
+        p.add_argument("--skill-default", action="store_true", help="스킬 원 규칙(유형 A·B + BTC 게이트)으로 실행")
 
     p = sub.add_parser("fetch"); add_common(p)
     p.add_argument("--days", type=int, default=1300); p.add_argument("--out", default="data")
@@ -126,6 +131,8 @@ def main(argv=None):
     p.add_argument("--data", default="data"); p.add_argument("--synthetic", action="store_true")
     p.add_argument("--start"); p.add_argument("--split", type=float, default=0.6)
     p.add_argument("--trades-out")
+    p.add_argument("--entry-mode", choices=["close", "next_open"], default="close",
+                   help="close=신호 봉 종가 체결(기본) / next_open=다음 봉 시가 체결(보수 점검)")
     p = sub.add_parser("scan"); add_common(p)
     for name in ("paper", "live"):
         p = sub.add_parser(name); add_common(p)

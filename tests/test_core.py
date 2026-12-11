@@ -17,7 +17,7 @@ from trader.risk import PortfolioState, RiskManager
 from trader.strategy.confirm_entry import ConfirmEntryStrategy, Signal
 
 CRYPTO = ASSETS["crypto"]
-P = StrategyParams()
+P = StrategyParams(allowed_regimes="AB")   # 스킬 원본 대조용(유형 제한 없음)
 
 SKILL_MARKET = os.environ.get("SKILL_MARKET_PY", "")
 
@@ -124,6 +124,7 @@ def test_engine_paper_cycle(tmp_path):
             break
     frames = {"KRW-ETH": df.iloc[: hit + 1][["open", "high", "low", "close", "volume"]]}
     st = Settings(universe=["KRW-ETH"])
+    st.strategy = P
     st.market = "US"   # gate_symbol None → 게이트 없이 엔진 경로만 검증
     eng = Engine(st, FakeData(frames), PaperBroker(tmp_path / "acct.json", 10_000_000), tmp_path)
     rep = eng.daily_cycle("2025-01-01")

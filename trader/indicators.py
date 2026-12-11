@@ -19,11 +19,11 @@ def ema(series: pd.Series, n: int) -> pd.Series:
     return out
 
 
-def add_indicators(df: pd.DataFrame, fast: int = 9, mid: int = 20, slow: int = 60) -> pd.DataFrame:
+def add_indicators(df: pd.DataFrame, fast: int = 9, trail: int = 20) -> pd.DataFrame:
+    """EMA fast·20·60(게이트·유형 판정용)은 항상, 트레일링 기준 EMA는 추가로 계산한다."""
     df = df.copy()
-    df[f"ema{fast}"] = ema(df["close"], fast)
-    df[f"ema{mid}"] = ema(df["close"], mid)
-    df[f"ema{slow}"] = ema(df["close"], slow)
+    for n in sorted({fast, 20, 60, trail}):
+        df[f"ema{n}"] = ema(df["close"], n)
     return df
 
 

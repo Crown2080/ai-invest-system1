@@ -60,6 +60,11 @@ class StrategyParams:
     b_max_hold: int = 10         # 유형 B: 1차 익절 전 최대 10봉
     max_hold: int = 20           # 전체 최대 보유 20봉
     min_bars: int = 80           # 판정에 필요한 최소 일봉 수(EMA60 안정화)
+    # 2026-12-11 업비트 실데이터 검증(2018~2026, docs/DESIGN.md 6절)으로 코인 기본값을 정함:
+    #   유형 A(종목 EMA20<EMA60)만 진입 + BTC 시장 게이트 미사용.
+    #   스킬 원 규칙(유형 A·B 모두 + BTC 게이트)은 --skill-default 또는 allowed_regimes="AB", use_market_gate=True
+    allowed_regimes: str = "A"   # 허용 유형: "AB" | "A" | "B"
+    use_market_gate: bool = False
 
 
 @dataclass

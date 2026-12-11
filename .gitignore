@@ -5,3 +5,4 @@ data/
 state_*/
 trader.log
 .env
+data_long/

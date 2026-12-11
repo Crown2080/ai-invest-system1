@@ -51,8 +51,11 @@ class BacktestResult:
 
 
 def run_backtest(data: dict[str, pd.DataFrame], gate: pd.DataFrame | None,
-                 settings: Settings | None = None, start: str | None = None) -> BacktestResult:
-    """data: 종목별 일봉(오래된 순). gate: 시장 게이트 기준 일봉(None이면 게이트 항상 통과)."""
+                 settings: Settings | None = None, start: str | None = None,
+                 entry_mode: str = "close", max_gap_pct: float = 1.0) -> BacktestResult:
+    """data: 종목별 일봉(오래된 순). gate: 시장 게이트 기준 일봉(None이면 게이트 항상 통과).
+    entry_mode: "close" = 신호 봉 종가 체결(기본, 스킬 규칙) / "next_open" = 다음 봉 시가 체결(보수 점검용,
+    시가가 신호 종가보다 max_gap_pct% 넘게 높거나 손절가 이하면 취소)."""
     st = settings or Settings()
     sp, ap = st.strategy, st.asset_profile
     cost = ap.round_trip_cost_pct
@@ -72,11 +75,38 @@ def run_backtest(data: dict[str, pd.DataFrame], gate: pd.DataFrame | None,
     equity, curve, trades, notes = 1.0, {}, [], []
     open_pos: dict[str, tuple[Position, float]] = {}   # symbol -> (포지션, 진입 시 계좌가치)
     day_start_eq = 1.0
+    pending: list[tuple] = []   # next_open 모드: (신호, 승인 시 계좌가치)
 
     for d in dates:
+        # 0) next_open 모드: 전일 승인 신호를 오늘 시가에 체결
+        for sg, eq_sig in pending:
+            i = pos_of[sg.symbol].get(d)
+            if i is None or sg.symbol in open_pos:
+                continue
+            o = float(frames[sg.symbol].iloc[i].open)
+            if o > sg.entry * (1 + max_gap_pct / 100) or o <= sg.stop:
+                notes.append(f"{d.date()} {sg.symbol}: 시가 갭으로 취소")
+                continue
+            loss = (o - sg.stop) / o * 100 + cost
+            pos = Position(sg.symbol, o, sg.stop, o * (1 + ap.tp1_min_pct / 100), sg.regime, sg.weight_pct,
+                           loss, str(d.date()))
+            r = frames[sg.symbol].iloc[i]
+            pos.check_price(r.low, cost, open_price=o, p=sp)        # 체결 봉은 손절만 점검(스킬 late_entry와 동일)
+            if pos.closed:
+                equity += pos.weight_pct / 100 * eq_sig * pos.realized
+                trades.append({"symbol": sg.symbol, "entry_date": d, "exit_date": d, "regime": pos.regime,
+                               "entry": o, "weight_%": round(pos.weight_pct, 2),
+                               "ret_%": round(pos.realized * 100, 3), "R": pos.realized * 100 / pos.loss_pct,
+                               "held": 0, "exit": pos.exit_reason})
+            else:
+                open_pos[sg.symbol] = (pos, eq_sig)
+        pending = []
+
         # 1) 보유 포지션: 오늘 봉으로 청산 판정
         for s in list(open_pos):
             pos, eq0 = open_pos[s]
+            if pos.entry_date == str(d.date()):
+                continue                                           # 오늘 시가 체결분은 위에서 처리
             i = pos_of[s].get(d)
             if i is None:
                 continue
@@ -116,6 +146,8 @@ def run_backtest(data: dict[str, pd.DataFrame], gate: pd.DataFrame | None,
             approved, why = rm.select(sigs, state)
             notes += [f"{d.date()} {w}" for w in why]
             for sg in approved:
+                if entry_mode == "next_open":
+                    pending.append((sg, mtm)); continue
                 open_pos[sg.symbol] = (Position(sg.symbol, sg.entry, sg.stop, sg.tp1, sg.regime, sg.weight_pct,
                                                 sg.loss_pct, str(d.date())), mtm)
         curve[d] = mtm

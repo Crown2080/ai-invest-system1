@@ -132,7 +132,7 @@ class Engine:
             # 3) 시장 게이트
             gate_ok = True
             gsym = self.st.market_profile.gate_symbol
-            if gsym:
+            if gsym and self.sp.use_market_gate:
                 g = add_indicators(self.data.daily(gsym, 200), self.sp.ema_fast, self.sp.trail_ema).iloc[-1]
                 gate_ok = uptrend(g.close, g.ema20, g.ema60)
             report["gate_ok"] = gate_ok

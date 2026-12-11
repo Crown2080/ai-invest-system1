@@ -89,4 +89,6 @@ class ConfirmEntryStrategy:
             return Evaluation(None, [f"R:R {rr:.2f} < {p.rr_min}"])
         e20, e60 = last.get("ema20"), last.get("ema60")
         regime = "B" if pd.notna(e20) and pd.notna(e60) and e20 > e60 else "A"
+        if regime not in p.allowed_regimes:
+            return Evaluation(None, [f"유형 {regime} 비허용"])
         return Evaluation(Signal(symbol, df.index[-1], entry, stop, tp1, regime, stop_pct, loss, rr))
